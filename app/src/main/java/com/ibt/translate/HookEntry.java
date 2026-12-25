@@ -199,6 +199,7 @@ public class HookEntry extends XposedModule {
         busy = true;
         final String original = before + after;
         showProgress();
+        buzz(new long[]{0, 60});
         new Thread(() -> {
             try {
                 String out = Translator.translate(base, key, model, lang, text);
@@ -213,6 +214,7 @@ public class HookEntry extends XposedModule {
                         ic.deleteSurroundingText(before.length(), after.length());
                         ic.commitText(out, 1);
                         ic.endBatchEdit();
+                        buzz(new long[]{0, 50, 90, 50});
                     } finally {
                         replacing = false;
                         busy = false;
@@ -223,40 +225,29 @@ public class HookEntry extends XposedModule {
                 busy = false;
                 log(android.util.Log.WARN, TAG, "translate failed", t);
                 hideProgress();
+                buzz(new long[]{0, 400});
                 toast("翻译失败: " + t.getMessage());
             }
         }, "ibt-translate").start();
     }
 
-    private static volatile Toast progress;
-    private static volatile long progressShownAt;
-    private static final long MIN_PROGRESS_MS = 1200;
-
-    /** "翻译中…" toast; on Android 12+ it carries the icon of the app it runs in (Doubao in IME mode). */
-    private static void showProgress() {
+    /** Haptic cue that works even when toasts are hidden: start = 1 short, done = 2 short, error = 1 long. */
+    private static void buzz(long[] pattern) {
         MAIN.post(() -> {
             try {
                 android.content.Context c = (android.content.Context) Class.forName("android.app.ActivityThread")
                         .getMethod("currentApplication").invoke(null);
                 if (c == null) return;
-                if (progress != null) progress.cancel();
-                progress = Toast.makeText(c, "翻译中…", Toast.LENGTH_LONG);
-                progress.show();
-                progressShownAt = System.currentTimeMillis();
+                android.os.Vibrator v = (android.os.Vibrator) c.getSystemService(android.content.Context.VIBRATOR_SERVICE);
+                if (v != null) v.vibrate(android.os.VibrationEffect.createWaveform(pattern, -1));
             } catch (Throwable ignored) {}
         });
     }
 
-    /** Hide the progress toast, but keep it up long enough to be read. */
-    private static void hideProgress() {
-        MAIN.post(() -> {
-            Toast t = progress;
-            if (t == null) return;
-            progress = null;
-            long wait = MIN_PROGRESS_MS - (System.currentTimeMillis() - progressShownAt);
-            MAIN.postDelayed(t::cancel, Math.max(0, wait));
-        });
-    }
+    /** "翻译中…" shown the same way as the 1.0.x toast (plain short toast), which is known to display. */
+    private static void showProgress() { toast("翻译中…"); }
+
+    private static void hideProgress() { }
 
     private static void toast(String msg) {
         MAIN.post(() -> {
